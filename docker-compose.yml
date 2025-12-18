@@ -1,0 +1,67 @@
+services:
+  database:
+    image: alpine:latest
+    volumes:
+      - ./database:/data
+    command: >
+      sh -c "
+      apk add --no-cache sqlite &&
+      touch /data/gwent.db &&
+      sqlite3 /data/gwent.db '.read /data/init.sql' &&
+      tail -f /dev/null
+      "
+    networks:
+      - gwent-net
+
+  backend:
+    build: ./backend
+    volumes:
+      - ./database:/app/database
+    environment:
+      - DATABASE_PATH=/app/database/gwent.db
+    depends_on:
+      - database
+    networks:
+      - gwent-net
+    ports:
+      - "8000:8000"
+
+  telegram-bot:
+    build: ./bot
+    environment:
+      - TELEGRAM_TOKEN=${TELEGRAM_TOKEN}
+      - BACKEND_URL=http://backend:8000
+      - WEB_URL=http://192.168.0.2:8501
+    depends_on:
+      - backend
+    networks:
+      - gwent-net
+    restart: unless-stopped
+
+  web:
+    build: ./web
+    ports:
+      - "8501:8501"
+    environment:
+      - BACKEND_URL=http://backend:8000
+    depends_on:
+      - backend
+    networks:
+      - gwent-net
+    restart: unless-stopped
+
+  worker:
+    build: ./worker
+    volumes:
+      - ./database:/app/database
+    environment:
+      - DATABASE_PATH=/app/database/gwent.db
+    depends_on:
+      - backend
+    networks:
+      - gwent-net
+    restart: unless-stopped
+
+networks:
+  gwent-net:
+    driver: bridge
